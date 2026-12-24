@@ -3,9 +3,157 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Hirsha</title>
+  <title>Hirsha — Decision Tools</title>
+  <style>
+    :root {
+      --bg: #0f1115; --card: #171a21; --text: #e8eaed;
+      --muted: #9aa0a6; --accent: #4f8cff; --border: #262a33;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg); color: var(--text); line-height: 1.5;
+    }
+    header {
+      text-align: center; padding: 3rem 1rem 2rem;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { font-size: 3rem; letter-spacing: 0.05em; margin: 0; }
+    header p { color: var(--muted); max-width: 40rem; margin: 0.75rem auto 0; }
+    main { max-width: 900px; margin: 0 auto; padding: 2rem 1rem 4rem; }
+    .status {
+      font-size: 0.85rem; color: var(--muted); margin-bottom: 1.5rem;
+      border: 1px dashed var(--border); border-radius: 8px; padding: 0.6rem 1rem;
+    }
+    .status b { color: var(--accent); }
+    .controls {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem; margin-bottom: 2rem;
+    }
+    .control { background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 1rem; }
+    .control label { display: flex; justify-content: space-between;
+      font-size: 0.9rem; margin-bottom: 0.5rem; }
+    .control input[type=range] { width: 100%; accent-color: var(--accent); }
+    table { width: 100%; border-collapse: collapse; background: var(--card);
+      border-radius: 10px; overflow: hidden; }
+    th, td { padding: 0.75rem 1rem; text-align: left; font-size: 0.9rem; }
+    th { background: #1d2129; color: var(--muted); font-weight: 500; }
+    tr:not(:last-child) td { border-bottom: 1px solid var(--border); }
+    .score { font-weight: 700; color: var(--accent); }
+    .rank { color: var(--muted); }
+    footer { text-align: center; color: var(--muted); font-size: 0.8rem;
+      padding: 2rem; border-top: 1px solid var(--border); }
+  </style>
 </head>
 <body>
-  <h1>Hirsha</h1>
+  <header>
+    <h1>Hirsha</h1>
+    <p>Multi-parameter decision tools. Move the weights and watch the ranking change —
+       the best option depends on what you care about.</p>
+  </header>
+
+  <main>
+    <div class="status" id="status">Checking JavaScript…</div>
+
+    <section class="controls" id="controls"></section>
+
+    <table>
+      <thead>
+        <tr><th>#</th><th>Product</th><th>Price</th><th>Battery</th><th>Weight</th><th>Score</th></tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </main>
+
+  <footer>
+    Demo · data is illustrative · <span id="build"></span>
+  </footer>
+
+  <script>
+    // Illustrative dataset: lower is better for price and weight.
+    const products = [
+      { name: "Aurora X",   price: 159, battery: 30, weight: 250 },
+      { name: "Nordly S",   price: 129, battery: 24, weight: 220 },
+      { name: "Pulse Pro",  price: 199, battery: 40, weight: 260 },
+      { name: "Echo Mini",  price: 99,  battery: 18, weight: 180 },
+      { name: "Vertex 2",   price: 179, battery: 36, weight: 240 }
+    ];
+
+    // KPIs: direction 'high' = bigger is better, 'low' = smaller is better.
+    const kpis = [
+      { key: "price",   label: "Low price",   dir: "low",  weight: 40 },
+      { key: "battery", label: "Battery life", dir: "high", weight: 30 },
+      { key: "weight",  label: "Light weight", dir: "low",  weight: 30 }
+    ];
+
+    // Signal that JS executed (proves the script runs on the live page).
+    document.getElementById("status").innerHTML =
+      "✅ JavaScript is running. <b>" + products.length +
+      "</b> products, <b>" + kpis.length + "</b> adjustable KPIs. Live as of " +
+      new Date().toLocaleString() + ".";
+    document.getElementById("build").textContent =
+      "rendered " + new Date().toLocaleDateString();
+
+    // Build slider controls
+    const controls = document.getElementById("controls");
+    kpis.forEach((kpi, i) => {
+      const div = document.createElement("div");
+      div.className = "control";
+      div.innerHTML =
+        '<label><span>' + kpi.label + '</span>' +
+        '<span id="w-' + i + '">' + kpi.weight + '</span></label>' +
+        '<input type="range" min="0" max="100" value="' + kpi.weight +
+        '" id="s-' + i + '">';
+      controls.appendChild(div);
+      div.querySelector("input").addEventListener("input", (e) => {
+        kpi.weight = Number(e.target.value);
+        document.getElementById("w-" + i).textContent = kpi.weight;
+        render();
+      });
+    });
+
+    function normalized() {
+      // Min-max normalize each KPI to 0..1, respecting direction.
+      const out = {};
+      kpis.forEach((kpi) => {
+        const vals = products.map((p) => p[kpi.key]);
+        const min = Math.min(...vals), max = Math.max(...vals);
+        out[kpi.key] = {};
+        products.forEach((p) => {
+          let n = max === min ? 1 : (p[kpi.key] - min) / (max - min);
+          if (kpi.dir === "low") n = 1 - n; // invert so lower raw value scores higher
+          out[kpi.key][p.name] = n;
+        });
+      });
+      return out;
+    }
+
+    function render() {
+      const norm = normalized();
+      const totalWeight = kpis.reduce((s, k) => s + k.weight, 0) || 1;
+
+      const scored = products.map((p) => {
+        let score = 0;
+        kpis.forEach((kpi) => {
+          score += norm[kpi.key][p.name] * (kpi.weight / totalWeight);
+        });
+        return { ...p, score };
+      }).sort((a, b) => b.score - a.score);
+
+      document.getElementById("tableBody").innerHTML = scored.map((p, i) =>
+        '<tr>' +
+          '<td class="rank">' + (i + 1) + '</td>' +
+          '<td>' + p.name + '</td>' +
+          '<td>' + p.price + '</td>' +
+          '<td>' + p.battery + ' hrs</td>' +
+          '<td>' + p.weight + ' g</td>' +
+          '<td class="score">' + (p.score * 100).toFixed(1) + '</td>' +
+        '</tr>'
+      ).join("");
+    }
+
+    render();
+  </script>
 </body>
 </html>
